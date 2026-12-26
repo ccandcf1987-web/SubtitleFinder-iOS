@@ -1,0 +1,41 @@
+name: build-ipa
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip src
+        run: unzip -o src.zip && ls
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Bundle server
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund esbuild iconv-lite 7z-wasm node-unrar-js opencc-js fast-xml-parser
+          node scripts/bundle-server.mjs
+          ls -lh nodejs-project/server-alt.cjs
+      - name: Download NodeMobile
+        run: |
+          mkdir -p Frameworks
+          curl -L -o /tmp/node-ios.zip https://github.com/nodejs-mobile/nodejs-mobile/releases/download/v18.20.4/nodejs-mobile-v18.20.4-ios.zip
+          unzip -q /tmp/node-ios.zip -d /tmp/node-ios
+          XC=$(find /tmp/node-ios -name "NodeMobile.xcframework" | head -1)
+          if [ -n "$XC" ]; then cp -R "$XC" Frameworks/; else find /tmp/node-ios | head -40; exit 1; fi
+          ls Frameworks/NodeMobile.xcframework
+      - name: Build unsigned
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          set -o pipefail
+          xcodebuild -project SubtitleFinder.xcodeproj -scheme SubtitleFinder -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -derivedDataPath build 2>&1 | tee build.log || (grep -E 'error:' build.log | head -50; exit 1)
+          APP=$(find build -name 'SubtitleFinder.app' -path '*Release-iphoneos*' | head -1)
+          test -n "$APP"
+          mkdir -p Payload && cp -R "$APP" Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload SubtitleFinder-unsigned.ipa
+          unzip -l SubtitleFinder-unsigned.ipa | grep -E 'Info.plist|server-alt|NodeMobile' | head -20
+          ls -lh SubtitleFinder-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SubtitleFinder-unsigned-ipa
+          path: SubtitleFinder-unsigned.ipa
