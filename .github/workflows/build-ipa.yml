@@ -6,7 +6,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Unzip src
-        run: unzip -o src.zip && ls
+        run: unzip -o src.zip && ls && cp -R subtitle-finder-ios/. .
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
